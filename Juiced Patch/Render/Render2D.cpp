@@ -786,6 +786,32 @@ void gr_rect_letterbox_below(int x1, int y1, int w, int h, int* state)
 	cdecl_call<void>(gr_rect_og, x1, y1, w, h, state);
 }
 
+static int tag_ui_cx = 640;
+static int tag_ui_cy = 360;
+static void SetTaggingUI(float w, float h)
+{
+	const bool wide = *(uint8_t*)0x0213c383 != 0;
+	if (!wide) {
+		// the game swaps in 640x480 itself
+		w = 1280.f;
+		h = 720.f;
+	}
+	SafeWrite32(0x00622571 + 1, (int)w);
+	SafeWrite32(0x00625A2B + 2, (int)w);
+	SafeWrite32(0x00622555 + 2, (int)h);
+	SafeWrite32(0x00625A44 + 1, (int)h);
+	tag_ui_cx = wide ? (int)(w * 0.5f) : 320;
+	tag_ui_cy = wide ? (int)(h * 0.5f) : 240;
+	// x centre, was dword_22DBFA4 / dword_22DBF94
+	SafeWrite32(0x0062251E + 2, (UInt32)&tag_ui_cx);
+	SafeWrite32(0x0062597F + 2, (UInt32)&tag_ui_cx);
+	SafeWrite32(0x00625D09 + 2, (UInt32)&tag_ui_cx);
+	// y centre, was dword_22DBFA0 / dword_22DBF90
+	SafeWrite32(0x0062257E + 2, (UInt32)&tag_ui_cy);
+	SafeWrite32(0x006259FC + 2, (UInt32)&tag_ui_cy);
+	SafeWrite32(0x00625D5D + 2, (UInt32)&tag_ui_cy);
+}
+
 char SR2Ultrawide_HUDScale() {
 	Logger::TypedLog(CHN_DEBUG, "SR2Ultrawide Refreshing HUD {}\n", 1);
 	float currentX = (float)(*(unsigned int*)0x022f63f8);
@@ -809,19 +835,11 @@ char SR2Ultrawide_HUDScale() {
 	//RadarScaling();
 #endif
 
-		// Fucking tagging system cause yeah lets hard code the anchor for it?
-	int var = (int)(aspectRatio * 720.f);
-	static int var2;
-	 var2 = (int)(aspectRatio * 360.f);
-	SafeWrite32(0x00622571 + 1, var);
-	SafeWrite32(0x00625A2B + 2, var);
 	//SafeWrite32(0x00625F70 + 1, var);
 	//SafeWrite32(0x00755A21 + 1, var);
 	//SafeWrite32(0x00755C49 + 1, var);
 	//SafeWrite32(0x00B87313 + 1, var2);
 	//SafeWrite32(0x00B87313 + 1, var2);
-	SafeWrite32(0x00625D09 + 2, (UInt32)&var2);
-	SafeWrite32(0x0062597F + 2, (UInt32)&var2);
 	
 		Logger::TypedLog(CHN_DEBUG, "SR2Ultrawide Refreshing HUD {}\n", 3);
 		RefreshHUD_thread = std::thread(RefreshHUD_loop);
@@ -845,6 +863,7 @@ char SR2Ultrawide_HUDScale() {
 			RefreshHUD_thread = std::thread(RefreshHUD_loop);
 			RefreshHUD_thread.detach();
 		}
+		SetTaggingUI(1280.f, TallHUDHeight);
 		return 1;
 	}
 	TallHUDFix = false;
@@ -860,7 +879,9 @@ char SR2Ultrawide_HUDScale() {
 
 			UltrawideFix = false;
 			General::CleanupModifiedScript();
-			return ((char(*)())0xD1C910)(); // Original HUD scale function.
+			const char original = ((char(*)())0xD1C910)(); // Original HUD scale function.
+			SetTaggingUI(1280.f, 720.f);
+			return original;
 			
 		}
 		else {
@@ -894,6 +915,7 @@ char SR2Ultrawide_HUDScale() {
 		*(float*)0x022fdcbc = currentY / 720.0f;
 	}
 	Logger::TypedLog(CHN_MOD, "SR2Ultrawide patched HUD scale X: {:f} Y: {:f} bool: {} \n", adjustedX, currentY / 720.0f, UltrawideFix);
+	SetTaggingUI(aspectRatio * 720.f, 720.f);
 	return result;
 }
 float saturate(float x) {
