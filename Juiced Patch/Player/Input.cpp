@@ -192,6 +192,7 @@ namespace Input {
 	int controllerConnected[4] = { 1, 1, 1, 1 };
 	bool NoControllers = false;
 	bool XInputEnabled = true;
+	bool SDLControllerInput = false;
 	bool XInputCheckRunning = false; // NoControllers only means something while XInputCheck runs
 
 	typedef DWORD(WINAPI* XInputGetCapabilitiesFunc)(DWORD dwUserIndex, DWORD dwFlags, XINPUT_CAPABILITIES* pCapabilities);
@@ -309,13 +310,17 @@ namespace Input {
 	}
 
 	void DisableXInput() {
-	if (GameConfig::GetValue("Debug", "DisableXInput", 0, "Disables Controller Inputs Completely. If you aren't planning on using a controller and are experiencing load/new game crashes, use this with the option below."))
+	if (GameConfig::GetValue("Debug", "DisableXInput", 0, "Disables native XInput handling. Also set SDL=0 under [Input] to disable controller input entirely. May help with load/new game crashes if you don’t use a controller."))
 		{
 			patchBytesM((BYTE*)0x00BFA090, (BYTE*)"\x6A\x00", 2);
 			patchBytesM((BYTE*)0x00BFA0C8, (BYTE*)"\x6A\x00", 2);
 			Logger::TypedLog(CHN_DEBUG, "XInput Disabled.\n");
 		}
 
+		else if (SDLControllerInput) {
+			//SDL handles controller polling, so skip the legacy worker and keep the game's normal focus-enable calls.
+			XInputCheckRunning = false;
+		}
 		else { // if XInput is not disabled completely, we just force our polling fix
 			patchNop((BYTE*)0x00BFA090, 2);
 			patchNop((BYTE*)0x00BFA099, 5);
@@ -773,35 +778,29 @@ namespace Input {
 		__asm popad
 	}
 
-	// SDL can miss a pad coming back (wireless pads that turn off to save battery and get turned on again),
-	// if XInput sees a pad for a few seconds and SDL still doesn't, restart SDL's gamepad side so it looks again.
-	static void SDL_RecoverLostGamepad()
+
+	static bool SDL_OpenFailureLogged = false;
+	static bool SDL_HotplugScanRequested = true;
+
+	static SDL_Gamepad* SDL_OpenUsableGamepad(SDL_JoystickID id)
 	{
-		static ULONGLONG next_check = 0;
-		static int missed = 0;
-		const ULONGLONG now = GetTickCount64();
-		if (now < next_check)
-			return;
-		next_check = now + 1000;
-
-		if (!XInputCheckRunning || NoControllers || SDL_HasGamepad()) {
-			missed = 0;
-			return;
+		SDL_Gamepad* pad = SDL_OpenGamepad(id);
+		if (!pad) {
+			if (!SDL_OpenFailureLogged) {
+				Logger::TypedLog("SDL", "Could not open gamepad {}: {}\n", id, SDL_GetError());
+				SDL_OpenFailureLogged = true;
+			}
+			return nullptr;
 		}
-		// SDL rechecks 300ms and 2s after a device change by itself, give it that first
-		if (++missed < 3)
-			return;
-		missed = 0;
-		next_check = now + 5000;
-
-		Logger::TypedLog("SDL", "XInput sees a controller but SDL doesn't, restarting SDL gamepad support\n");
-		SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-		if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
-			Logger::TypedLog("SDL", "Couldn't restart SDL gamepad support: {}\n", SDL_GetError());
-			return;
+		if (!SDL_GamepadConnected(pad)) {
+			SDL_CloseGamepad(pad);
+			if (!SDL_OpenFailureLogged) {
+				Logger::TypedLog("SDL", "Gamepad {} returned a disconnected handle; waiting for hotplug\n", id);
+				SDL_OpenFailureLogged = true;
+			}
+			return nullptr;
 		}
-		// mappings get freed on quit
-		SDL_AddGamepadMappingsFromFile("gamecontrollerdb.txt");
+		return pad;
 	}
 
 	void __cdecl input_pc_poll_sdl(controller* cntrl)
@@ -811,18 +810,7 @@ namespace Input {
 		const char* GamepadName = NULL;
 		while (SDL_PollEvent(&event)) {
 			if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
-				if (!g_gamepad) {
-					g_gamepad = SDL_OpenGamepad(event.gdevice.which);
-					if (g_gamepad) {
-						if (!pad_is_connected) {
-							controller_disconect_dialog_prevframe();
-						}
-						pad_is_connected = 1;
-						GamepadName = SDL_GetGamepadName(g_gamepad);
-						if(GamepadName)
-						Logger::TypedLog("SDL", "{} connected\n", GamepadName);
-					}
-				}
+				SDL_HotplugScanRequested = true;
 			}
 			else if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
 				if (g_gamepad && event.gdevice.which == SDL_GetGamepadID(g_gamepad)) {
@@ -831,6 +819,7 @@ namespace Input {
 						Logger::TypedLog("SDL", "{} disconnected\n", GamepadName);
 					SDL_CloseGamepad(g_gamepad);
 					g_gamepad = NULL;
+					SDL_HotplugScanRequested = true;
 					if (pad_is_connected) {
 						controller_flush(cntrl);
 					}
@@ -844,17 +833,22 @@ namespace Input {
 			Logger::TypedLog("SDL", "Controller went away\n");
 			SDL_CloseGamepad(g_gamepad);
 			g_gamepad = NULL;
+			SDL_HotplugScanRequested = true;
+			if (pad_is_connected)
+				controller_flush(cntrl);
+			pad_is_connected = 0;
 		}
 
 		// Check if we need to find/reconnect a gamepad
-		if (!g_gamepad) {
-			// Try to find and open the first available gamepad
+		if (!g_gamepad && SDL_HotplugScanRequested) {
+			SDL_HotplugScanRequested = false;
+			// Scan once for startup or an SDL controller-change event.
 			int num_joysticks;
 			SDL_JoystickID* joysticks = SDL_GetJoysticks(&num_joysticks);
 			if (joysticks) {
 				for (int i = 0; i < num_joysticks; i++) {
 					if (SDL_IsGamepad(joysticks[i])) {
-						g_gamepad = SDL_OpenGamepad(joysticks[i]);
+						g_gamepad = SDL_OpenUsableGamepad(joysticks[i]);
 						if (g_gamepad) {
 							if (!pad_is_connected) {
 								controller_disconect_dialog_prevframe();
@@ -870,16 +864,16 @@ namespace Input {
 				SDL_free(joysticks);
 			}
 
-			// No gamepad found
-			if (!g_gamepad) {
-				if (pad_is_connected) {
-					controller_flush(cntrl);
-				}
-				pad_is_connected = 0;
-				SDL_RecoverLostGamepad();
-				return;
-			}
 		}
+
+		if (!g_gamepad) {
+			if (pad_is_connected)
+				controller_flush(cntrl);
+			pad_is_connected = 0;
+			return;
+		}
+		SDL_OpenFailureLogged = false;
+		SDL_HotplugScanRequested = false;
 
 		// Gamepad is connected, read input
 		if (!pad_is_connected) {
@@ -989,7 +983,10 @@ namespace Input {
 		patchNop((void*)0xC133C0, 0xA);
 		patchNop((void*)0xC133DE, 0xA);
 		patchCall((void*)0xC14A06, &XInputSetState_SDL_replace);
-		return SDL_Init(SDL_INIT_GAMEPAD);
+		bool initialized = SDL_Init(SDL_INIT_GAMEPAD);
+		if (!initialized)
+			Logger::TypedLog("SDL", "SDL gamepad initialization failed: {}\n", SDL_GetError());
+		return initialized;
 
 	}
 	HRESULT input_pc_init_hook() {
@@ -1059,7 +1056,8 @@ namespace Input {
 
 
 	void Init() {
-	if (GameConfig::GetValue("Input", "SDL", 1, "Swaps xinput with SDL") != 0) {
+		SDLControllerInput = GameConfig::GetValue("Input", "SDL", 1, "Swaps xinput with SDL") != 0;
+	if (SDLControllerInput) {
 			patchCall((void*)0x51F47C, input_pc_init_hook);
 			patchJmp((void*)0xC13C80, &input_pc_poll_sdl);
 		}
@@ -1124,7 +1122,10 @@ namespace Input {
 			//	});
 
 		}
-		LoadXInputDLL();
+		// This reference belongs only to the legacy worker. Retaining it in
+		// SDL mode can keep a backend loaded across an SDL subsystem restart.
+		if (!SDLControllerInput)
+			LoadXInputDLL();
 
 			player_autoaim_do_assisted_aiming_midhook = safetyhook::create_mid(0x009D7752, &player_autoaim_do_assisted_aiming_midhookfunc_disableaimassistmouse);
 			Logger::TypedLog(CHN_MOD, "Disabling Aim Assist while using mouse...\n");
