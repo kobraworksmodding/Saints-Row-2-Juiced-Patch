@@ -10,9 +10,9 @@
 #include "../GameConfig.h"
 #include "../SafeWrite.h"
 #include "../Shaders.h"
-#include "../BlingMenu_public.h"
 #include "Render3D.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 
@@ -1094,10 +1094,42 @@ namespace Render3D
 	unsigned __int8 Instance_pool_buffer[Instance_pool_buffer_new_size];
 
 
-	bool& rendered_second_this_frame = *(bool*)DynAddress(0x0252737E);
+	static bool& render_concurrent_this_frame = *(bool*)DynAddress(0x0252737E);
+	static bool& render_concurrent = *(bool*)DynAddress(0x0252737F);
+	static SafetyHookMid concurrent_render_hook;
+	static std::atomic_bool concurrent_render_requested{ true };
 
 	HANDLE render_handshake_event;
 	HANDLE render_frame_event;
+
+	bool HasConcurrentRendering() {
+		return static_cast<bool>(concurrent_render_hook);
+	}
+
+	bool IsConcurrentRenderingRequested() {
+		return concurrent_render_requested.load(std::memory_order_relaxed);
+	}
+
+	void SetConcurrentRendering(bool enabled) {
+		concurrent_render_requested.store(enabled, std::memory_order_relaxed);
+	}
+
+	static bool can_overlap_gameplay() {
+		const int top = *(const int*)0x00E96B7C_g;
+		const auto states = (const int*)0x0144E760_g;
+		return top >= 0 && top < 16 && states[top] == 5
+			&& *(const bool*)0x00E9D73D_g && *General::GameLoaded
+			&& !*General::InCutscene && !*(const bool*)0x02527D15_g
+			&& *(const bool*)0x0252A406_g
+			&& !*(const bool*)0x0252A41C_g;
+	}
+
+	static void begin_render_handshake(SafetyHookContext&) {
+		if (render_concurrent_this_frame)
+			WaitForSingleObject(render_frame_event, INFINITE);
+
+		render_concurrent = IsConcurrentRenderingRequested() && can_overlap_gameplay();
+	}
 
 	void signal_handshake_done() {
 		SetEvent(render_handshake_event);
@@ -1110,6 +1142,10 @@ namespace Render3D
 	unsigned char newbytes[0x48];
 	bool use_old = false;
 	void apply_old() {
+		if (concurrent_render_hook) {
+			use_old = false;
+			return;
+		}
 		if (use_old) {
 			SafeWriteBuf((uint32_t)0x00521FAB, oldbytes, 0x48);
 		} else
@@ -1209,12 +1245,27 @@ namespace Render3D
 
 			WaitForSingleObject(render_handshake_event, INFINITE);
 
-			if (!rendered_second_this_frame) {
+			if (!render_concurrent_this_frame) {
 				WaitForSingleObject(render_frame_event, INFINITE);
+			} else {
+				ctx.eip = 0x00521FF9;
 			}
 			});
 		memcpy(newbytes, (void*)0x00521FAB, 0x48);
 
+		if (!GameConfig::GetValue("Debug", "ConcurrentRendering", 1,
+			"Runs game logic and rendering in parallel."))
+			return;
+
+		if (sync_hack && sim_render_wait && render_handshake_event && render_frame_event)
+			concurrent_render_hook = safetyhook::create_mid(0x00521A1F, begin_render_handshake);
+
+		if (!concurrent_render_hook) {
+			Logger::TypedLog(CHN_DEBUG, "ConcurrentRendering unavailable, keeping serialized rendering.\n");
+			return;
+		}
+
+		Logger::TypedLog(CHN_DEBUG, "ConcurrentRendering enabled.\n");
 	}
 
 	static uint32_t alpha_lastframe = 0;

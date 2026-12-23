@@ -290,11 +290,22 @@ namespace BlingMenuInstall
         }
     }
 
+    static const char* BM_ConcurrentRendering(void*, int action) {
+        if (action == 0 || action == 1)
+            Render3D::SetConcurrentRendering(!Render3D::IsConcurrentRenderingRequested());
+        return Render3D::IsConcurrentRenderingRequested() ? "ON" : "OFF";
+    }
+
     uintptr_t some_late_function;
 
     void late_function()
     {
         cdecl_call<void>(some_late_function);
+
+        if (Render3D::HasConcurrentRendering())
+            BlingMenuAddFuncCustom("Juiced Debug", "Concurrent Rendering", nullptr, &BM_ConcurrentRendering, nullptr);
+        else
+            BlingMenuAddBool("Juiced Debug", "old sleep hack 1", &Render3D::use_old, Render3D::apply_old);
 
         struct VehicleEntry {
             std::string internal_name;
@@ -475,7 +486,6 @@ namespace BlingMenuInstall
        BlingMenuAddBool("Juiced Debug", "push_back_force_old_size", &Render3D::push_back_force_old_size, NULL);
        //BlingMenuAddInt8("Juiced Debug", "Fix mouse water", &Math::Fixes::FixWater, NULL,1,0,2);
        //BlingMenuAddBool("Juiced Debug", "Simulate mouse water", &Math::Fixes::SimulateWaterBug, NULL);
-       BlingMenuAddBool("Juiced Debug", "old sleep hack 1", &Render3D::use_old, Render3D::apply_old);
        BlingMenuAddFunc("Juiced Debug", "ParseVintCINT", &Render2D::ParseVintCINT);
        BlingMenuAddInt("Juiced Debug", "IVRadarScalingDyn", &Render2D::IVRadarScalingDyn,NULL,1,0,1);
        BlingMenuAddFloat("Juiced Debug", "ultrawide_safearea_x", &Render2D::ultrawide_safearea_x, NULL, 0.01f, 0.f, 1.f);

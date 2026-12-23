@@ -41,6 +41,9 @@ namespace Render3D
     extern int SHADER_LOD;
     extern float SHADER_DISTANCE_SQUARED_MULT;
     extern SafetyHookMid screen_3d_to_2d_midhook;
+    bool HasConcurrentRendering();
+    bool IsConcurrentRenderingRequested();
+    void SetConcurrentRendering(bool enabled);
     extern bool use_old;
     extern void apply_old();
     extern bool push_back_force_old_size;
