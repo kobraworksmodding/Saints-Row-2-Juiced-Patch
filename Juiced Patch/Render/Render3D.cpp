@@ -25,6 +25,7 @@
 #include "../Game/CrashFixes.h"
 #include "../LUA/InGameConfig.h"
 #include "Shadows.h"
+#include "CommandStream.h"
 #include "../Math/Math.h"
 #include "../UtilsGlobal.h"
 #include <fstream>
@@ -1156,26 +1157,6 @@ namespace Render3D
 		InterlockedExchange(&read, start);
 	}
 
-	// the d3d thread checks the render thread's write position before every render command (~85k a frame),
-	// that sits in the cache line the render thread writes for every command it adds so each check missed,
-	// remember the end we last saw and only look again once we catch up to it (Clippy95)
-	struct alignas(64) render_stream_read_cache {
-		uint32_t last_read = 0;
-		uint32_t known_end = 0;
-	};
-	static render_stream_read_cache stream_read_cache;
-
-	bool __cdecl render_stream_has_data() {
-		const uint32_t read = *(volatile uint32_t*)0x033D6300;
-		if (read < stream_read_cache.last_read) // flushed, everything went back to the start
-			stream_read_cache.known_end = 0;
-		stream_read_cache.last_read = read;
-		if (read < stream_read_cache.known_end)
-			return true;
-		stream_read_cache.known_end = *(volatile uint32_t*)0x033D62F4;
-		return read < stream_read_cache.known_end;
-	}
-
 	void sync_handhake_render() {
 	if (GameConfig::GetValue("Debug", "FixPerformance", 1, "Fixes performance by waiting properly between main game thread and render thread.\nrecommended to be used alongside sync_shadows_threads=1 (Clippy95)") == 0) {
 			return;
@@ -1183,7 +1164,13 @@ namespace Render3D
 		SafeWrite8(0x005285A3, 0);
 		static auto flush_wait = safetyhook::create_inline(0x00D1C780, &pc_flush_command_buffer);
 		// render_from_buffer -> render_stream::has_data (eax = buffer, only ever the main one)
-		patchCall((void*)0x00D203BF, render_stream_has_data);
+		patchCall((void*)0x00D203BF, CommandStream::HasData);
+
+		if (GameConfig::GetValue("Graphics", "FilterRenderCommands", 1, "Skips render commands that wouldn't change anything before they reach Direct3D (about a third of them). Same picture, less CPU time per frame.")) {
+			// render_from_buffer
+			patchCall((void*)0x00521082, CommandStream::Replay);
+			patchCall((void*)0x00D21264, CommandStream::Replay);
+		}
 
 		// sim thread busy spins on this flag while the render thread builds the frame,
 		// game sets an event right after the flag so sleep on that after a short spin (Clippy95)
@@ -1782,21 +1769,17 @@ namespace Render3D
 		// to not have a reflection because the fetching fails due to the mismatch, which for some reason works on X360
 		// but on Xenia it fails too despite the shader working fine with real cubemaps, it also works on some old GPUs
 		// based on old footage
+		CommandStream::FixCubemapTexture = [](IDirect3DBaseTexture9* Tex) -> IDirect3DBaseTexture9* {
+			if (!Tex || !shd_cubedefault_tex) return Tex;
+
+			D3DSURFACE_DESC Desc{};
+			((IDirect3DTexture9*)Tex)->GetLevelDesc(0, &Desc);
+
+			return Desc.Width == 256 && Desc.Height == 1536 ? shd_cubedefault_tex : Tex;
+			};
 		static auto FixDefaultCubemap = safetyhook::create_mid(0x00D20B5C, [](SafetyHookContext& ctx) {
-
-			auto IsDefaultCubemap = [](IDirect3DBaseTexture9* Tex) {
-				if (!Tex) return false;
-
-				D3DSURFACE_DESC Desc;
-				((IDirect3DTexture9*)Tex)->GetLevelDesc(0, &Desc);
-
-				return Desc.Width == 256 && Desc.Height == 1536;
-				};
-
-			if (*(UINT*)ctx.eax == 4) { // s4
-				IDirect3DBaseTexture9* CurrentTex = (IDirect3DBaseTexture9*)ctx.ecx;
-				if (shd_cubedefault_tex && IsDefaultCubemap(CurrentTex)) ctx.ecx = reinterpret_cast<uintptr_t>(shd_cubedefault_tex);
-			}
+			if (*(UINT*)ctx.eax == 4) // s4
+				ctx.ecx = reinterpret_cast<uintptr_t>(CommandStream::FixCubemapTexture((IDirect3DBaseTexture9*)ctx.ecx));
 			});
 
 		static auto SunFlareFix = safetyhook::create_mid(0x004D6CBD, [](SafetyHookContext& ctx) {

@@ -283,6 +283,7 @@
     <ClCompile Include="Render\Render2D.cpp" />
     <ClCompile Include="Render\Render3D.cpp" />
     <ClCompile Include="Render\Shadows.cpp" />
+    <ClCompile Include="Render\CommandStream.cpp" />
     <ClCompile Include="RPCHandler.cpp" />
     <ClCompile Include="SafeWrite.cpp" />
     <ClCompile Include="stdafx.cpp" />
@@ -328,6 +329,7 @@
     <ClInclude Include="Render\d3d9_hook.h" />
     <ClInclude Include="Render\Render2D.h" />
     <ClInclude Include="Render\Shadows.h" />
+    <ClInclude Include="Render\CommandStream.h" />
     <ClInclude Include="Render\Textures.h" />
     <ClInclude Include="Shaders.h" />
     <ClInclude Include="Ext\Hooking.Patterns.h" />
