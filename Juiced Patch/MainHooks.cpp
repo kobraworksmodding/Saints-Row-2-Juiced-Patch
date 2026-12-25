@@ -34,6 +34,7 @@ import component;
 
 #include "Render/Render3D.h"
 #include "General/CpuTopology.h"
+#include "General/CrowdDensity.h"
 
 #include "LUA/GLua.h"
 #include "Game/Game.h"
@@ -1758,6 +1759,7 @@ int WINAPI Hook_WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCm
 	Memory::Init();
 	Render3D::Init();
 	CpuTopology::Init();
+	CrowdDensity::Init();
 	Render2D::Init();
 	GLua::Init();
 	MouseUI::Init();
