@@ -247,7 +247,7 @@ namespace Game
 					// Shift characters right to make room for cursor
 					wmemmove(&a3[cursor_pos + 1],
 						&a3[cursor_pos],
-						(current_length - cursor_pos + 1) * sizeof(wchar_t));
+						current_length - cursor_pos + 1); // wmemmove counts characters, not bytes
 					a3[cursor_pos] = L'|';
 				}
 			}
@@ -257,9 +257,10 @@ namespace Game
 		static auto cursor_chat = safetyhook::create_mid(0x75CCFE, [](SafetyHookContext& ctx) {
 			wchar_t& new_char = (wchar_t&)ctx.eax;
 			size_t current_length = wcslen(chat_message);
+			s_CursorPosition = std::clamp(s_CursorPosition, 0, (int)current_length);
 			wmemmove(&chat_message[s_CursorPosition + 1],
 				&chat_message[s_CursorPosition],
-				(current_length - s_CursorPosition + 1) * sizeof(wchar_t));
+				current_length - s_CursorPosition + 1);
 			chat_message[s_CursorPosition] = new_char;
 			s_CursorPosition++;
 			ctx.eip = 0x75CD03;
@@ -281,10 +282,13 @@ namespace Game
 		static auto backspace_chat = safetyhook::create_mid(0x75CBB6, [](SafetyHookContext& ctx) {
 			if (s_CursorPosition > 0) { // Can only backspace if not at start
 				size_t current_length = wcslen(chat_message);
-				wmemmove(&chat_message[s_CursorPosition - 1],
-					&chat_message[s_CursorPosition],
-					(current_length - s_CursorPosition + 1) * sizeof(wchar_t));
-				s_CursorPosition--;
+				s_CursorPosition = (std::min)(s_CursorPosition, (int)current_length);
+				if (s_CursorPosition > 0) {
+					wmemmove(&chat_message[s_CursorPosition - 1],
+						&chat_message[s_CursorPosition],
+						current_length - s_CursorPosition + 1);
+					s_CursorPosition--;
+				}
 				ctx.eip = 0x75CBC0;
 			}
 			else {

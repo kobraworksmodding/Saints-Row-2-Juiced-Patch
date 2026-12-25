@@ -57,6 +57,10 @@ BOOL APIENTRY DllMain( HMODULE hModule,
 {
 	if(ul_reason_for_call==DLL_PROCESS_ATTACH)
 	{
+		// First, everything below reads the ini or logs.
+		GameConfig::Initialize();
+		Logger::Initialize();
+
 	if (GameConfig::GetValue("Logger", "ExceptionHandler", 1, "Exception Handler shows a useful text box of crash addresses as soon as the game crashes"))
 		{
 			Logger::TypedLog(CHN_DLL, "Enabling ExceptionHandler.\n");
@@ -81,14 +85,12 @@ BOOL APIENTRY DllMain( HMODULE hModule,
 
 
 		void * old_proc;
-		GameConfig::Initialize();
-		Logger::Initialize();
 
 		HMODULE main_handle = GetModuleHandleA(NULL);
 		if ((unsigned int)main_handle != 0x0400000)
 		{
 			address_offset = (unsigned int)main_handle - 0x0400000;
-			Logger::TypedLog(CHN_DLL, "Executable base doesn't match default. Base = 0x{:08X} offset %i\n", (unsigned int)main_handle, address_offset);
+			Logger::TypedLog(CHN_DLL, "Executable base doesn't match default. Base = 0x{:08X} offset {}\n", (unsigned int)main_handle, address_offset);
 	if (GameConfig::GetValue("Debug", "DisableASLRWarning", 0, "disables ASLR warning") == 0) {
 				MessageBoxA(NULL, "Executable base doesn't match default most likely caused by Windows's setting \"Mandatory ASLR\" it's recommended to turn it off for Juiced Patch.\ngame will most likely crash after this message\nSet DisableASLRWarning=1 in config file to remove this warning.", "Juiced Patch", MB_ICONEXCLAMATION);
 			}

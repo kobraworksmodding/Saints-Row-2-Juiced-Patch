@@ -291,6 +291,13 @@ namespace RPCHandler {
 	isCoopT isCoop = (isCoopT)0x007F7AD0;
 	// Updates state info for discord.
 	void UpdateDiscordParams() {
+		// Everything below only matters when it's sent, don't build the strings every frame.
+		static DWORD lastTick = 0;
+		const DWORD currentTick = GetTickCount();
+		if (currentTick - lastTick < 600)
+			return;
+		lastTick = currentTick;
+
 		BYTE CurrentGamemode = *(BYTE*)0x00E8B210; // Parses the current gamemode from EXE
 		BYTE LobbyCheck = *(BYTE*)0x02528C14; // Checks lobby, technically this is another gamemode check but we'll use it for lobby
 		BYTE MatchType = *(BYTE*)0x00E8B20C; // Checks match type
@@ -342,19 +349,21 @@ namespace RPCHandler {
 			if (mission_team) {
 
 				//wprintf(L"mission team: %i\n", *mission_team);
-				strcpy_s(pres.assets.small_image, gangToString[*mission_team]);
+				// find, operator[] hands strcpy_s a nullptr for a gang that isn't listed
+				const auto team = gangToString.find(*mission_team);
+				strcpy_s(pres.assets.small_image, team != gangToString.end() ? team->second : "");
 			}
 			else {
 				strcpy_s(pres.assets.small_image, "");
 			}
 			if (mission_name) {
-	sprintf(smalltxtmission, "%s", wchar_to_utf8(mission_name).c_str());
+				snprintf(smalltxtmission, sizeof(smalltxtmission), "%s", wchar_to_utf8(mission_name).c_str());
 				//strcpy_s(pres.assets.small_text, smalltxtmission);
-				sprintf(finalCOOPDesc, "%s - %s", wchar_to_utf8(district_test).c_str(), smalltxtmission);
-				sprintf(finalSPDesc, "%s - %s", wchar_to_utf8(district_test).c_str(), smalltxtmission);
+				snprintf(finalCOOPDesc, sizeof(finalCOOPDesc), "%s - %s", wchar_to_utf8(district_test).c_str(), smalltxtmission);
+				snprintf(finalSPDesc, sizeof(finalSPDesc), "%s - %s", wchar_to_utf8(district_test).c_str(), smalltxtmission);
 				if (IsInCutscene == 1)
 				{
-					sprintf(CutsceneWMission, "Watching a Cutscene - %s", smalltxtmission);
+					snprintf(CutsceneWMission, sizeof(CutsceneWMission), "Watching a Cutscene - %s", smalltxtmission);
 				}
 			}
 	    }
@@ -362,8 +371,10 @@ namespace RPCHandler {
 			//wprintf(L"mission name: %i\n", Activity_Type());
 			strcpy_s(pres.assets.small_text, Difficulty.c_str());
 			strcpy_s(pres.assets.small_image, getActivityLowercase(Current_Activity).c_str());
-			sprintf(finalCOOPDesc, "%s - %s", wchar_to_utf8(district_test).c_str(), activitiesToString[Current_Activity]);
-			sprintf(finalSPDesc, "%s - %s", wchar_to_utf8(district_test).c_str(), activitiesToString[Current_Activity]);
+			const auto activity = activitiesToString.find(Current_Activity);
+			const char* activity_name = activity != activitiesToString.end() ? activity->second : "Activity";
+			snprintf(finalCOOPDesc, sizeof(finalCOOPDesc), "%s - %s", wchar_to_utf8(district_test).c_str(), activity_name);
+			snprintf(finalSPDesc, sizeof(finalSPDesc), "%s - %s", wchar_to_utf8(district_test).c_str(), activity_name);
 		}
 
 		//BYTE IsInMission = *(BYTE*)0x27B3C60; // parses mission (?)
@@ -371,12 +382,7 @@ namespace RPCHandler {
 		sprintf(finalStoryCOOP, "Story (Co-op)");
 		sprintf(finalMPDesc, "%s (%s)", playerName, *FancyChunkName);
 
-		static DWORD lastTick = 0;
-
-		DWORD currentTick = GetTickCount();
-		if (currentTick - lastTick >= 600) {
-			lastTick = currentTick;
-
+		{
 			// If GOTR, Change name and logo to GOTR
 			if (Game::xtbl_scan_status.gotr_detected == 1) {
 				strcpy_s(pres.assets.large_image, "gotr");
@@ -387,17 +393,17 @@ namespace RPCHandler {
 			{
 				if (IsInCutscene == 1)
 				{
-					strcpy_s(pres.details, CutsceneWMission);
+					strncpy_s(pres.details, CutsceneWMission, _TRUNCATE);
 				}
 				else
 				{
-					if (f_PartnerName == playerName || f_PartnerName.empty() || !isCoop) {
-						strcpy_s(pres.details, finalSPDesc);
+					if (f_PartnerName == playerName || f_PartnerName.empty() || !isCoop()) {
+						strncpy_s(pres.details, finalSPDesc, _TRUNCATE);
 						strcpy_s(pres.state, finalStory);
 					}
 					else
 					{
-						strcpy_s(pres.details, finalCOOPDesc);
+						strncpy_s(pres.details, finalCOOPDesc, _TRUNCATE);
 						strcpy_s(pres.state, finalStoryCOOP);
 					}
 				}
@@ -414,7 +420,7 @@ namespace RPCHandler {
 				if (MatchType == (BYTE)3)
 					strcpy_s(pres.details, "Playing Party MP in Strong Arm");
 
-				strcpy_s(pres.state, finalMPDesc);
+				strncpy_s(pres.state, finalMPDesc, _TRUNCATE);
 			}
 			if (CurrentGamemode == 0xB) // Gangsta Brawl
 			{
@@ -428,7 +434,7 @@ namespace RPCHandler {
 				if (MatchType == (BYTE)3)
 					strcpy_s(pres.details, "Playing Party MP in Gangsta Brawl");
 
-				strcpy_s(pres.state, finalMPDesc);
+				strncpy_s(pres.state, finalMPDesc, _TRUNCATE);
 			}
 			if (CurrentGamemode == 0xC) // Team Gangsta Brawl
 			{
@@ -454,7 +460,7 @@ namespace RPCHandler {
 						strcpy_s(pres.details, "Playing Party MP in Team Gangsta Brawl");
 				//}
 
-				strcpy_s(pres.state, finalMPDesc);
+				strncpy_s(pres.state, finalMPDesc, _TRUNCATE);
 			}
 			if (LobbyCheck == 0x44) // Game Lobby
 			{

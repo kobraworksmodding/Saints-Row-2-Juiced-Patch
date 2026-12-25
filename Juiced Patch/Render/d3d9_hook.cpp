@@ -29,6 +29,8 @@ HRESULT STDMETHODCALLTYPE hooked_CreateDevice(
     if (!SUCCEEDED(result) || !ppReturnedDeviceInterface || !*ppReturnedDeviceInterface) {
         Logger::TypedLog("D3D9", "CreateDevice Failed, Force Windowed mode!\n");
         pPresentationParameters->Windowed = true;
+        // Has to be 0 in windowed mode, otherwise the retry fails with D3DERR_INVALIDCALL too.
+        pPresentationParameters->FullScreen_RefreshRateInHz = 0;
         result = g_create_device_hook.unsafe_stdcall<HRESULT>(
             pThis, Adapter, DeviceType, hFocusWindow,
             BehaviorFlags, pPresentationParameters, ppReturnedDeviceInterface

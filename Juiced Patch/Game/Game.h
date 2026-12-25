@@ -71,7 +71,10 @@ namespace Game
 				m_last_frame = frame;
 				m_accumulator += Timer::GetFrameTime();
 				if (m_accumulator >= m_interval) {
-					m_accumulator = 0.0f;
+					// Keep the remainder, dropping it made 60 fps tick at 20 hz instead of 30.
+					m_accumulator -= m_interval;
+					if (m_accumulator > m_interval)
+						m_accumulator = m_interval;
 					m_tick_this_frame = true;
 				}
 				else {

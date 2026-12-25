@@ -11,7 +11,6 @@
 #pragma comment (lib, "Ext/lib/lua/lua50.lib")
 #endif
 
-extern std::vector<char*> g_debugLines;
 
 extern "C"
 {

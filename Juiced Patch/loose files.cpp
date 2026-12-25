@@ -74,10 +74,34 @@ const char* LooseStreamedExtension(std::string_view filename)
 // This replaces the function that fills in the FILE_INFO structure if the file exists on the disk, with the file's information.
 
 
+// Opening every candidate just to seek for its size stalls streaming. Links are the exception,
+// their attributes describe the link itself and not the file it points to.
+static bool GetLooseFileSize(const char* filename, uint64_t& size)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (!GetFileAttributesExA(filename, GetFileExInfoStandard, &data) ||
+        (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+
+    if (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+        const HANDLE file = CreateFileA(filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        LARGE_INTEGER large{};
+        const bool ok = GetFileSizeEx(file, &large) != FALSE;
+        CloseHandle(file);
+        size = static_cast<uint64_t>(large.QuadPart);
+        return ok;
+    }
+
+    size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    return true;
+}
+
 bool __stdcall raw_get_file_info_by_name_inner_wrapped(FILE_INFO* file_info, char* filename, BOOL override_check)
 {
-    FILE* file_stream;
-    _int64 file_size;
+    uint64_t file_size;
 
 	FILEDATA *file_data;
 
@@ -88,22 +112,12 @@ bool __stdcall raw_get_file_info_by_name_inner_wrapped(FILE_INFO* file_info, cha
 
     if (file_data == NULL)
     {
-        file_stream = fopen(filename, "rb");
-        if (!file_stream)
+        if (!GetLooseFileSize(filename, file_size) || file_size >= 0xFFFFFFFF)
             return(false);
 
         strncpy_s(file_info->filename, filename, sizeof(file_info->filename));
 		
-        if (fseek(file_stream, 0, SEEK_END))
-            return(false);
-
-        file_size = _ftelli64(file_stream);
-
-        if (file_size >= 0xFFFFFFFF)
-            return(false);
-
-        file_info->size = file_size;
-        fclose(file_stream);
+        file_info->size = static_cast<uint32_t>(file_size);
     }
     else
     {
@@ -125,7 +139,7 @@ bool __stdcall raw_get_file_info_by_name_inner(FILE_INFO* file_info, char* filen
 
 
 
-	if (file_info && file_info->filename[0]) {
+	if (result && file_info && file_info->filename[0]) {
 		loaded_files_push_filename(file_info->filename);
 	}
 	return result;

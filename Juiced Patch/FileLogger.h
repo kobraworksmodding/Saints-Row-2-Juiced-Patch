@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <cstring>
 #include <float.h>
+#include <atomic>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,6 +45,7 @@ namespace Logger
 {
 	namespace Detail
 	{
+		extern std::atomic<bool> Active; // checked before formatting, so a disabled logger costs nothing
 		void WriteMessage(const char* category, std::string_view message);
 		[[noreturn]] void RaiseError(std::string_view message);
 	}
@@ -56,7 +58,8 @@ namespace Logger
 	template <typename... Args>
 	inline void Log(fmt::format_string<Args...> format, Args&&... args)
 	{
-		Detail::WriteMessage(CHN_LOG, fmt::format(format, std::forward<Args>(args)...));
+		if (Detail::Active.load(std::memory_order_relaxed))
+			Detail::WriteMessage(CHN_LOG, fmt::format(format, std::forward<Args>(args)...));
 	}
 
 	inline void Warn(std::string_view message)
@@ -67,7 +70,8 @@ namespace Logger
 	template <typename... Args>
 	inline void Warn(fmt::format_string<Args...> format, Args&&... args)
 	{
-		Detail::WriteMessage(CHN_DEBUG, fmt::format(format, std::forward<Args>(args)...));
+		if (Detail::Active.load(std::memory_order_relaxed))
+			Detail::WriteMessage(CHN_DEBUG, fmt::format(format, std::forward<Args>(args)...));
 	}
 
 	inline void TypedLog(const char* category, std::string_view message)
@@ -78,7 +82,8 @@ namespace Logger
 	template <typename... Args>
 	inline void TypedLog(const char* category, fmt::format_string<Args...> format, Args&&... args)
 	{
-		Detail::WriteMessage(category, fmt::format(format, std::forward<Args>(args)...));
+		if (Detail::Active.load(std::memory_order_relaxed))
+			Detail::WriteMessage(category, fmt::format(format, std::forward<Args>(args)...));
 	}
 
 	inline void Error(std::string_view message)
