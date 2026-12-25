@@ -1,4 +1,4 @@
-#include <mutex>
+#include "ShadowJobQueue.h"
 #include <safetyhook.hpp>
 #include "d3d9.h"
 #include "../General/General.h"
@@ -110,13 +110,9 @@ render_load* render_1;
 
 float* flt_2612D10 = (float*)0x02612D10;
 
-LONG* shadows_jobs_working = (LONG*)0x25273E0;
 
 
-static std::mutex g_WorkMutex;
-static std::condition_variable g_WorkCondition;
-static volatile bool g_ShouldShutdown = false;
-static volatile bool g_HasWork = false;
+static ShadowJobQueue g_ShadowJobs;
 
 void __stdcall shadow_job_thread(LPVOID lpThreadParameter)
 {
@@ -145,50 +141,20 @@ void __stdcall shadow_job_thread(LPVOID lpThreadParameter)
     shadow_job_pool.size_2 = 819200;
     shadow_job_pool.size_3 = 819200;
 
-    while (!g_ShouldShutdown)
+    while ((indexing_1 = g_ShadowJobs.Take()) >= 0)
     {
-        {
-            std::unique_lock<std::mutex> lock(g_WorkMutex);
-            g_WorkCondition.wait(lock, []() {
-                return g_ShouldShutdown || g_HasWork;
-                });
-        }
+        u2 = shadow_job_list[indexing_1].u2;
+        shadow_job_class = &render_1[shadow_job_list[indexing_1].u1];
 
-        if (g_ShouldShutdown)
-        {
-            break;
-        }
+        shadow_job_pool.vt->snapshot_pool_mark(&shadow_job_pool, 0);
+        shadow_job_class->renderable->table->do_shadows_calucation(
+            shadow_job_class->renderable, 0,
+            u2,
+            &flt_2612D10[160 * u2],
+            &shadow_job_pool);
+        shadow_job_pool.vt->set_pool_used_restore_to_mark(&shadow_job_pool, 0, -1);
 
-        bool workProcessed = false;
-
-        EnterCriticalSection(shadow_jobs_lock);
-        if (*shadow_job_count > 0)
-        {
-            indexing_1 = --(*shadow_job_count);
-            workProcessed = true;
-            if (*shadow_job_count == 0)
-            {
-                std::lock_guard<std::mutex> cvLock(g_WorkMutex);
-                g_HasWork = false;
-            }
-        }
-        LeaveCriticalSection(shadow_jobs_lock);
-
-        if (workProcessed)
-        {
-            u2 = shadow_job_list[indexing_1].u2;
-            shadow_job_class = &render_1[shadow_job_list[indexing_1].u1];
-
-            shadow_job_pool.vt->snapshot_pool_mark(&shadow_job_pool, 0);
-            shadow_job_class->renderable->table->do_shadows_calucation(
-                shadow_job_class->renderable, 0,
-                u2,
-                &flt_2612D10[160 * u2],
-                &shadow_job_pool);
-            shadow_job_pool.vt->set_pool_used_restore_to_mark(&shadow_job_pool, 0, -1);
-
-            InterlockedExchangeAdd(shadows_jobs_working, -1);
-        }
+        g_ShadowJobs.Done();
     }
     if (v1)
     {
@@ -197,27 +163,24 @@ void __stdcall shadow_job_thread(LPVOID lpThreadParameter)
     }
 }
 
-void SignalWorkAvailable()
+// the game's 0x528500 creates the threads and takes the lock, then come the jobs (0x5285C0) and 0x528570 waits for them
+void __cdecl BeginShadowJobs()
 {
-    {
-        std::lock_guard<std::mutex> lock(g_WorkMutex);
-        g_HasWork = true;
-    }
-    g_WorkCondition.notify_one();
+    ((void(__cdecl*)())0x528500)();
+    g_ShadowJobs.Wake();
 }
-void InitializeShadowWorkerSync()
+
+void __cdecl RunShadowJobs()
 {
-    g_ShouldShutdown = false;
-    g_HasWork = false;
+    const int count = *shadow_job_count;
+    LeaveCriticalSection(shadow_jobs_lock);
+    g_ShadowJobs.Run(count);
+    *shadow_job_count = 0;
 }
 
 void ShutdownShadowWorkers()
 {
-    {
-        std::lock_guard<std::mutex> lock(g_WorkMutex);
-        g_ShouldShutdown = true;
-    }
-    g_WorkCondition.notify_all();
+    g_ShadowJobs.Stop();
 }
 
 namespace Shadows {
@@ -238,11 +201,9 @@ namespace Shadows {
     void Init() {
 	if (GameConfig::GetValue("Debug", "sync_shadows_threads", 1, "Implements proper thread synchronization for shadow jobs, makes SleepHack 2 obsolete as threads are in sync properely now.\nAlso heavily reduces CPU usage compared to this setting turned off + Sleephack 2. (Clippy95, Silent)") || GameConfig::GetValue("Debug", "FixPerformance", 1, "Fixes performance by waiting properly between main game thread and render thread.\nrecommended to be used alongside sync_shadows_threads=1 (Clippy95)") >= 2) {
             render_1 = (render_load*)*(uintptr_t*)(((0x0052434E + 2)));
-            InitializeShadowWorkerSync();
             SafeWrite32((0x00528539 + 1), (uint32_t)&shadow_job_thread);
-            static auto add_shadow_job = safetyhook::create_mid(0x5285E2, [](SafetyHookContext& ctx) {
-                SignalWorkAvailable();
-                });
+            patchCall((void*)0x005286D6, BeginShadowJobs);
+            patchCall((void*)0x0052879B, RunShadowJobs);
         }
         Logger::TypedLog(CHN_DEBUG, "Patching amount of Shadow job threads to be {}\n", std::clamp((int)GameConfig::GetValue("Debug", "ShadowThreadCount", 4), 1, (int)std::thread::hardware_concurrency()));
 	SafeWrite32(0x528524, std::clamp((int)GameConfig::GetValue("Debug", "ShadowThreadCount", 4, "Dedicates amount of Shadow Jobs threads that should be created, game by default creates 4 threads. (Clippy95)\n!!!!With sync_shadows_threads on, it's recommended to keep it at 4!!!!"), 1, (int)std::thread::hardware_concurrency()));

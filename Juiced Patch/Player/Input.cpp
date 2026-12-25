@@ -158,9 +158,9 @@ namespace Input {
 		if (mouse().getXdelta() || mouse().getYdelta())
 			g_lastInput = MOUSE;
 
-		if (g_lastInputPrevFrame != g_lastInput)
-			refreshVintStrings();
-		if (EnableDynamicPrompts >= 2) {
+		// Scanning the keys can only switch to MOUSE, skip all 103 calls when it already is. Has to come
+		// before the refresh, a switch made by a key press never updated the prompts otherwise.
+		if (EnableDynamicPrompts >= 2 && g_lastInput != MOUSE) {
 			for (int i = 0; i < 103; i++) {
 				if (key_held(i)) {
 					g_lastInput = MOUSE;
@@ -169,6 +169,8 @@ namespace Input {
 
 			}
 		}
+		if (g_lastInputPrevFrame != g_lastInput)
+			refreshVintStrings();
 		g_lastInputPrevFrame = g_lastInput;
 
 		return g_lastInput;

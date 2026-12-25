@@ -260,6 +260,8 @@
     <ClCompile Include="LAAPatcher.cpp" />
     <ClCompile Include="loose files.cpp" />
     <ClCompile Include="LuaHandler.cpp" />
+    <ClCompile Include="General\CpuTopology.cpp" />
+    <ClCompile Include="General\CrowdDensity.cpp" />
     <ClCompile Include="Math\Math.cpp" />
     <ClCompile Include="Mem\Memory.cpp" />
     <ClCompile Include="metrics dump.cpp" />
@@ -283,6 +285,7 @@
     <ClCompile Include="Render\Render2D.cpp" />
     <ClCompile Include="Render\Render3D.cpp" />
     <ClCompile Include="Render\Shadows.cpp" />
+    <ClCompile Include="Render\CommandStream.cpp" />
     <ClCompile Include="RPCHandler.cpp" />
     <ClCompile Include="SafeWrite.cpp" />
     <ClCompile Include="stdafx.cpp" />
@@ -328,6 +331,8 @@
     <ClInclude Include="Render\d3d9_hook.h" />
     <ClInclude Include="Render\Render2D.h" />
     <ClInclude Include="Render\Shadows.h" />
+    <ClInclude Include="Render\ShadowJobQueue.h" />
+    <ClInclude Include="Render\CommandStream.h" />
     <ClInclude Include="Render\Textures.h" />
     <ClInclude Include="Shaders.h" />
     <ClInclude Include="Ext\Hooking.Patterns.h" />
@@ -340,6 +345,8 @@
     <ClInclude Include="loose files.h" />
     <ClInclude Include="ExecutableProfile.h" />
     <ClInclude Include="LuaHandler.h" />
+    <ClInclude Include="General\CpuTopology.h" />
+    <ClInclude Include="General\CrowdDensity.h" />
     <ClInclude Include="Math\Math.h" />
     <ClInclude Include="Mem\Memory.h" />
     <ClInclude Include="metrics dump.h" />

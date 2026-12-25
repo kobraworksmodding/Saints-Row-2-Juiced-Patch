@@ -9,6 +9,7 @@
 #include "../loose files.h"
 #include "Debug.h"
 #include "../ExecutableProfile.h"
+#include <algorithm>
 #include <cstdlib>
 #include "../Render/Render2D.h"
 #include <safetyhook.hpp>
@@ -399,6 +400,12 @@ namespace Debug
 		//static_mesh_loadD = safetyhook::create_inline(0x6E5760, static_mesh_load);
 
 		OptionsManager::registerOption("Graphics", "DynamicRenderDistance", (int*)&UseDynamicRenderDistance, 0);
+		MAX_RENDER = std::clamp((float)GameConfig::GetDoubleValue("Graphics", "DynamicRenderDistanceMax", 5.0, "Upper limit for DynamicRenderDistance, 1-16. Objects stay visible sqrt(value) times further: 4 = twice as far, 9 = three times."), 1.f, 16.f);
+		if (GameConfig::GetValue("Graphics", "ExtendRenderBatches", 0)) {
+			// The main batch holds 5000 entries instead of 1536, only back off when that one fills up.
+			SIZE_MIN = 3200;
+			MAX = 4600;
+		}
 #if !JLITE
 	if (GameConfig::GetValue("Gameplay", "SkipIntros", 0, "Skips Startup Logos and Disclaimers (Creds to Tervel)")) // can't stop Tervel won't stop Tervel
 		{

@@ -4,6 +4,9 @@
 #pragma warning( disable : 4244)
 #pragma warning( disable : 4473)
 import component;
+#include <chrono>
+#include <future>
+#include <thread>
 #include "MainHooks.h"
 #include "UtilsGlobal.h"
 #include "General/General.h"
@@ -30,10 +33,13 @@ import component;
 #include "Math/Math.h"
 
 #include "Render/Render3D.h"
+#include "General/CpuTopology.h"
+#include "General/CrowdDensity.h"
 
 #include "LUA/GLua.h"
 #include "Game/Game.h"
 #include "GameConfig.h"
+#include "Render/d3d9_hook.h"
 #include "iat_functions.h"
 #include <chrono>
 
@@ -104,11 +110,18 @@ void SetDefaultGameSettings()
 	patchDWord((void*)(0x007EAEB4 + 2), (uint32_t)ResolutionX); */
 }
 
+static bool focusedThisFrame = false;
+
 void UpdateKeys()
 {
+	focusedThisFrame = General::IsSRFocused();
+	BYTE keys[256]{};
+	GetKeyState(0); // makes sure the thread's key state is synced before it's copied
+	if (!GetKeyboardState(keys))
+		return;
 	for (int i = 0; i < 256; i++)
 	{
-		bool thisFrameState = GetKeyState(i) < 0;
+		bool thisFrameState = (keys[i] & 0x80) != 0;
 		wasPressedThisFrame[i] = thisFrameState && !lastFrameStates[i];
 		lastFrameStates[i] = thisFrameState;
 	}
@@ -116,7 +129,7 @@ void UpdateKeys()
 
 __declspec(noinline) bool IsKeyPressed(unsigned char Key, bool Hold) // USE THIS FROM NOW ON
 {
-	if (General::IsSRFocused())
+	if (focusedThisFrame) // the key states are per frame too
 	{
 		if (Hold)
 		{
@@ -197,6 +210,8 @@ std::string getCPUName() {
 void* render_buffer_malloc(size_t size) {
 
 	auto block = ((void*(__cdecl*)(size_t))0xC96CFF)((NEW_RENDER_BUFFER_SIZE));
+	if (!block) // 128 MB in one piece can fail, use what the game asked for
+		return ((void*(__cdecl*)(size_t))0xC96CFF)(size);
 	memset(block, 0, NEW_RENDER_BUFFER_SIZE);
 	patchDWord((void*)0xDB3998, NEW_RENDER_BUFFER_SIZE);
 	return block;
@@ -239,22 +254,23 @@ BOOL __stdcall Hook_GetVersionExA(LPOSVERSIONINFOA lpVersionInformation)
 
 	// ~~~ SPECS ~~~
 	Logger::TypedLog(CHN_DLL, "--- Specs: ---\nCPU: {}\n", cpu);
+	D3D9Hook::configure_dxvk(); // DXVK reads its settings on the first Direct3DCreate9
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (!d3d) {
 		Logger::TypedLog(CHN_DLL, "GPU: Direct3DCreate9 failed (DirectX 9 runtime missing?)\n\n");
 	}
+	else {
+		D3DADAPTER_IDENTIFIER9 identifier;
+		ZeroMemory(&identifier, sizeof(identifier));
 
-	D3DADAPTER_IDENTIFIER9 identifier;
-	ZeroMemory(&identifier, sizeof(identifier));
+		HRESULT hr = d3d->GetAdapterIdentifier(D3DADAPTER_DEFAULT, 0, &identifier);
+		d3d->Release();
 
-	HRESULT hr = d3d->GetAdapterIdentifier(D3DADAPTER_DEFAULT, 0, &identifier);
-	d3d->Release();
-
-	if (FAILED(hr)) {
-		Logger::TypedLog(CHN_DLL, "GPU: GetAdapterIdentifier failed\n\n");
+		if (FAILED(hr))
+			Logger::TypedLog(CHN_DLL, "GPU: GetAdapterIdentifier failed\n\n");
+		else
+			Logger::TypedLog(CHN_DLL, "GPU: {}\n\n", identifier.Description);
 	}
-
-	Logger::TypedLog(CHN_DLL, "GPU: {}\n\n", identifier.Description);
 	// ~~~~~~~~~~~~~
 
 	if(GetVersionExAFirstRun)
@@ -509,6 +525,12 @@ int addsubtitles(const wchar_t* subtitles, float delay, float duration, float wh
 	return result;
 }
 
+// Runs every frame, so only touch the code when the bytes really change.
+static void patchBytesIfChanged(uintptr_t addr, const char* bytes, unsigned int size) {
+	if (memcmp((const void*)addr, bytes, size) != 0)
+		patchBytesM((BYTE*)addr, (BYTE*)bytes, size);
+}
+
 void coopPauseLoop() {
 	bool CoopCheck = isCoop();
 	static bool PauseRestored = false;
@@ -540,10 +562,10 @@ void coopPauseLoop() {
 	}*/
 
 	// Either nop or restore Zombie Uprising pausing based on whether you're in SP or co-op
-	patchBytesM((BYTE*)0x005B8246, CoopCheck ? (BYTE*)"\x90\x90\x90\x90\x90" : (BYTE*)"\xE8\x85\xBE\x19\x00", 5);
+	patchBytesIfChanged(0x005B8246, CoopCheck ? "\x90\x90\x90\x90\x90" : "\xE8\x85\xBE\x19\x00", 5);
 
 	if (CoopCheck) {
-		patchBytesM((BYTE*)0x00520531, IsPausedOriginal ? (BYTE*)"\x90\x90\x90\x90\x90" : (BYTE*)"\xE8\x2A\xE2\xFD\xFF", 5);
+		patchBytesIfChanged(0x00520531, IsPausedOriginal ? "\x90\x90\x90\x90\x90" : "\xE8\x2A\xE2\xFD\xFF", 5);
 	}
 	if (CoopCheck && !PauseRestored && ThankYouVolition != 15) {
 		*IsPaused = 0;
@@ -1128,7 +1150,7 @@ void LuaExecutor() {
 				tpCoords(x, y, z);
 			}
 
-			else if (sscanf_s(Converted.c_str(), "play_as %s", Arg1) == 1) {
+			else if (sscanf_s(Converted.c_str(), "play_as %s", Arg1, (unsigned)sizeof(Arg1)) == 1) {
 				play_as_refresh_request = true;
 				int* Character = General::GetCharacterID(Arg1);
 				General::ChangeCharacter(&Character, true); // pointer to pointer because of **
@@ -1139,11 +1161,11 @@ void LuaExecutor() {
 				General::ResetCharacter(0,255); // passing 0 to the unknown arg to avoid crashing
 			}
 
-			else if (sscanf_s(Converted.c_str(), "spawn_npc %s", Arg1) == 1) {
+			else if (sscanf_s(Converted.c_str(), "spawn_npc %s", Arg1, (unsigned)sizeof(Arg1)) == 1) {
 				General::NPCSpawner(Arg1);
 			}
 
-			else if (sscanf_s(Converted.c_str(), "level %s", Arg1) == 1) {
+			else if (sscanf_s(Converted.c_str(), "level %s", Arg1, (unsigned)sizeof(Arg1)) == 1) {
 				char* ConsoleString = (char*)0x02345A60;
 				strcpy_s(ConsoleString, 128, Arg1);
 				LoadLevel();
@@ -1222,6 +1244,7 @@ void LuaExecutor() {
 
 					cmdIndex--;
 					wmemset(ChatInput, L'\0', 128);
+					Game::s_CursorPosition = 0;
 				}
 			}
 		}
@@ -1566,11 +1589,33 @@ void ModWarningMessage(const char* file_to_check_to_ignore, const wchar_t* title
 	}
 }
 
+#if !JLITE && !RELOADED
+// The request runs while the game loads. Asking GitHub right on the title screen froze the game
+// for as long as the network took to answer, or to time out.
+static std::future<PatchNotifier::UpdateResult> updateCheck;
+
+static void StartUpdateCheck() {
+	if (!GameConfig::GetValue("Misc", "UpdateChecks", 1))
+		return;
+	std::packaged_task<PatchNotifier::UpdateResult()> task(PatchNotifier::checkForPatchUpdate);
+	updateCheck = task.get_future();
+	std::thread(std::move(task)).detach();
+}
+
+static PatchNotifier::UpdateResult WaitForUpdateCheck() {
+	if (updateCheck.valid() && updateCheck.wait_for(std::chrono::seconds(1)) == std::future_status::ready)
+		return updateCheck.get();
+	PatchNotifier::UpdateResult result;
+	result.errorMessage = "GitHub did not answer in time, skipping the check for this session";
+	return result;
+}
+#endif
+
 int* sub_73D900() {
 	loose_files_render_status(false);
 #if !JLITE && !RELOADED
 	if(GameConfig::GetValue("Misc", "UpdateChecks", 1)){
-	auto result = PatchNotifier::checkForPatchUpdate();
+	auto result = WaitForUpdateCheck();
 	if (!result.errorMessage.empty()) {
 		Logger::TypedLog(CHN_DEBUG, "Updater error {}\n", result.errorMessage.c_str());
 	}
@@ -1628,6 +1673,9 @@ int* sub_73D900() {
 int WINAPI Hook_WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd)
 {
 	patchJmp((void*)0x697339, sub_73D900);
+#if !JLITE && !RELOADED
+	StartUpdateCheck();
+#endif
 
 	
 		LUA_Key = GameConfig::GetValue("Debug", "ExecutorBind", VK_INSERT, "Changes the keybind for Lua Executor. refer to https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes for the key \"value\"s. (Clippy95)");
@@ -1710,6 +1758,8 @@ int WINAPI Hook_WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCm
 	Behavior::Init();
 	Memory::Init();
 	Render3D::Init();
+	CpuTopology::Init();
+	CrowdDensity::Init();
 	Render2D::Init();
 	GLua::Init();
 	MouseUI::Init();

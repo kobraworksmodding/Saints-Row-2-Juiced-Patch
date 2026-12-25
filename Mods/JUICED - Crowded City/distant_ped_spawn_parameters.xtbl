@@ -1,0 +1,93 @@
+<root>
+<Table>
+	<Distant_Ped_Spawn_Parameters>
+		<Name>Spawn Parameters</Name>
+		<Base_Spawning_Dist>300</Base_Spawning_Dist>
+		<Max_Spawning_Dist>700</Max_Spawning_Dist>
+		<Double_Spawn_Height>75</Double_Spawn_Height>
+		<Despawn_Expansion_Distance>5</Despawn_Expansion_Distance>
+		<Camera_Lookahead_Time>3</Camera_Lookahead_Time>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		<Spawn_Angle>45</Spawn_Angle>
+		<Despawn_Angle>60</Despawn_Angle>
+		<Length_Per_spawn>12</Length_Per_spawn>
+		</Distant_Ped_Spawn_Parameters>
+	</Table>
+
+<TableTemplates>
+	</TableTemplates>
+
+<TableDescription>
+	<Name>Distant_Ped_Spawn_Parameters</Name>
+	<Type>TableDescription</Type>
+	<Display_Name>Distant Ped Spawn Parameters</Display_Name>
+	<Element>
+		<Name>Name</Name>
+		<Type>String</Type>
+		</Element>
+	<Element>
+		<Name>Length_Per_spawn</Name>
+		<Type>Float</Type>
+		<Display_Name>Length Per Spawn</Display_Name>
+		<Description>Length of sidewalk per a single spawn. Controls density. Lower is means higher density.</Description>
+		<Default>25</Default>
+		</Element>
+	<Element>
+		<Name>Base_Spawning_Dist</Name>
+		<Type>Float</Type>
+		<Display_Name>Base Spawning Distance</Display_Name>
+		<Description>Distant vehicle maximum spawning distance at ground level.</Description>
+		<Default>100</Default>
+		</Element>
+	<Element>
+		<Name>Max_Spawning_Dist</Name>
+		<Type>Float</Type>
+		<Display_Name>Maximum Spawning Distance</Display_Name>
+		<Description>Absolute maximum distance vehicle spawning distance.</Description>
+		<Default>600</Default>
+		</Element>
+	<Element>
+		<Name>Double_Spawn_Height</Name>
+		<Type>Float</Type>
+		<Display_Name>Double Spawn Height</Display_Name>
+		<Description>Height at which spawning distance doubles. (Spawning distance increases linearly with camera height.)</Description>
+		<Default>25</Default>
+		</Element>
+	<Element>
+		<Name>Despawn_Expansion_Distance</Name>
+		<Type>Float</Type>
+		<Display_Name>Despawn Expansion Distance</Display_Name>
+		<Description>Distance past the current maximum spawn distance that distant peds can exist before being despawned</Description>
+		<Default>10</Default>
+		</Element>
+	<Element>
+		<Name>Camera_Lookahead_Time</Name>
+		<Type>Float</Type>
+		<Display_Name>Camera Lookahead Time</Display_Name>
+		<Description>The center of spawning is based on where the camera is expected to be in this length of time (in seconds). This should make spawning better when the camera is in motion.</Description>
+		<Default>0.25</Default>
+		</Element>
+	<Element>
+		<Name>Spawn_Angle</Name>
+		<Type>String</Type>
+		<Display_Name>Spawn Angle</Display_Name>
+		<Description>Angle away from the camera's facing (in degrees) that we allow distant peds to spawn.</Description>
+		<Default>35</Default>
+		</Element>
+	<Element>
+		<Name>Despawn_Angle</Name>
+		<Type>String</Type>
+		<Display_Name>Despawn Angle</Display_Name>
+		<Description>Angle away from the camera's facing (in degrees) that we force distant peds to despawn.</Description>
+		<Default>50</Default>
+		</Element>
+	</TableDescription>
+
+<EntryCategories>
+	<Category>
+		<Name>Entries</Name>
+		</Category>
+	</EntryCategories>
+</root>

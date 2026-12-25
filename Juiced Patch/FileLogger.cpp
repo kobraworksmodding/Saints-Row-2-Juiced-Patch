@@ -28,6 +28,11 @@ HWND ConsoleWindow = nullptr;
 
 namespace Logger
 {
+	namespace Detail
+	{
+		std::atomic<bool> Active = false;
+	}
+
 	namespace
 	{
 		constexpr size_t kLogQueueSize = 8192;
@@ -89,6 +94,7 @@ namespace Logger
 
 		void ResetLogger()
 		{
+			Detail::Active = false;
 			if (g_Logger)
 			{
 				g_Logger->flush();
@@ -136,6 +142,7 @@ namespace Logger
 		f_logger = nullptr;
 		f_tracer = nullptr;
 		g_Logger = CreateLogger();
+		Detail::Active = g_Logger != nullptr;
 
 		if (l_DebugOutput && !g_Logger)
 			Log("Failed to initialize debug logger.");
@@ -146,10 +153,17 @@ namespace Logger
 		if (!OutputAllowed())
 			return false;
 
-		ResetLogger();
-		const bool success = CopyFileW(L"debug.txt", destPath, FALSE) != FALSE;
-		g_Logger = CreateLogger();
-		return success;
+		// Called from the crash handler. Don't tear the logger down, other threads may still be logging and
+		// opening debug.txt again truncates it. Give the log thread a moment to write what's queued instead,
+		// the lines right before a crash are the ones that matter.
+		if (g_Logger)
+		{
+			g_Logger->flush();
+			for (int i = 0; i < 50 && spdlog::thread_pool()->queue_size() > 0; ++i)
+				Sleep(10);
+			Sleep(10); // the last message leaves the queue before it's written
+		}
+		return CopyFileW(L"debug.txt", destPath, FALSE) != FALSE;
 	}
 
 	namespace Detail

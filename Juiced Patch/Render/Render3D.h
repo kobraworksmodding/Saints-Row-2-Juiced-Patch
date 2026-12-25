@@ -31,6 +31,8 @@ namespace Render3D
     extern CPatch CBetterAO;
     extern CPatch CRemoveBlackBars;
     extern CMultiPatch CMPatches_CIncreaseNPCDespawnDistance;
+    extern volatile float VehicleDespawnDistance;
+    extern volatile float NPCDespawnDistance;
     extern bool crash;
     extern SafetyHookMid add_to_entry_test;
     extern void AspectRatioFix(bool update_aspect_ratio = false);

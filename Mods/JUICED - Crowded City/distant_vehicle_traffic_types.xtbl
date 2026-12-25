@@ -1,0 +1,82 @@
+<root>
+<Table>
+	<Distant_Vehicle_Traffic_Type>
+		<Name>Ambient</Name>
+		<Spline_Type>10</Spline_Type>
+		<Length_Per_Spawn>40</Length_Per_Spawn>
+		<No_Spawn_Zone>10</No_Spawn_Zone>
+		<Dummy_Car_Length>4</Dummy_Car_Length>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		</Distant_Vehicle_Traffic_Type>
+	</Table>
+
+<TableTemplates>
+	<Distant_Vehicle_Traffic_Type>
+		<Name>Boat</Name>
+		<Spline_Type>18</Spline_Type>
+		<Length_Per_Spawn>1500</Length_Per_Spawn>
+		<No_Spawn_Zone>35</No_Spawn_Zone>
+		<Dummy_Car_Length>10</Dummy_Car_Length>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		</Distant_Vehicle_Traffic_Type>
+	<Distant_Vehicle_Traffic_Type>
+		<Name>Stunt</Name>
+		<Spline_Type>14</Spline_Type>
+		<Length_Per_Spawn>200</Length_Per_Spawn>
+		<No_Spawn_Zone>30</No_Spawn_Zone>
+		<Dummy_Car_Length>2</Dummy_Car_Length>
+		<_Editor>
+			<Category>Entries</Category>
+			</_Editor>
+		</Distant_Vehicle_Traffic_Type>
+	</TableTemplates>
+
+<TableDescription>
+	<Name>Distant_Vehicle_Traffic_Type</Name>
+	<Type>TableDescription</Type>
+	<Display_Name>Traffic Type</Display_Name>
+	<Element>
+		<Name>Name</Name>
+		<Type>String</Type>
+		</Element>
+	<Element>
+		<Name>Spline_Type</Name>
+		<Type>Int</Type>
+		<Display_Name>Spline Type</Display_Name>
+		<Default>10</Default>
+		<MinValue>10</MinValue>
+		<MaxValue>22</MaxValue>
+		</Element>
+	<Element>
+		<Name>Length_Per_Spawn</Name>
+		<Type>Float</Type>
+		<Display_Name>Length per Spawn</Display_Name>
+		<Description>Length of the spline for a single spawn. The density on a lane will be limited based on this number.</Description>
+		<Default>40</Default>
+		</Element>
+	<Element>
+		<Name>No_Spawn_Zone</Name>
+		<Type>Float</Type>
+		<Display_Name>No Spawn Zone</Display_Name>
+		<Description>The space on either side of the spline that will not have vehicles spawned. Also controls which splines can be used by a vehicle.</Description>
+		<Default>15</Default>
+		</Element>
+	<Element>
+		<Name>Dummy_Car_Length</Name>
+		<Type>Float</Type>
+		<Display_Name>Dummy Car Length</Display_Name>
+		<Description>The "dummy" car length used when deciding if two vehicles of this type are too close together.</Description>
+		<Default>2</Default>
+		</Element>
+	</TableDescription>
+
+<EntryCategories>
+	<Category>
+		<Name>Entries</Name>
+		</Category>
+	</EntryCategories>
+</root>

@@ -6,7 +6,7 @@
 
 void NopInstruction(void* address) {
     ZydisDecoder decoder;
-    ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
+    ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LEGACY_32, ZYDIS_STACK_WIDTH_32);
 
     ZydisDecodedInstruction instruction;
     ZydisDecodedOperand operands[ZYDIS_MAX_OPERAND_COUNT];
@@ -62,9 +62,9 @@ void patchBytesM(BYTE* addr, BYTE* val, unsigned int size)
 void patchDWord(void* addr, uint32_t val) {
     DWORD oldProtect;
 
-    VirtualProtect(addr, 1, PAGE_EXECUTE_READWRITE, &oldProtect);
+    VirtualProtect(addr, sizeof(val), PAGE_EXECUTE_READWRITE, &oldProtect);
     *(uint32_t*)addr = val;
-    VirtualProtect(addr, 1, oldProtect, &oldProtect);
+    VirtualProtect(addr, sizeof(val), oldProtect, &oldProtect);
 }
 
 void patchuint8_t(void* addr, uint8_t val) {
@@ -78,26 +78,26 @@ void patchuint8_t(void* addr, uint8_t val) {
 void patchInt(void* addr, int val) {
     DWORD oldProtect;
 
-    VirtualProtect(addr, 1, PAGE_EXECUTE_READWRITE, &oldProtect);
+    VirtualProtect(addr, sizeof(val), PAGE_EXECUTE_READWRITE, &oldProtect);
     *(int*)addr = val;
-    VirtualProtect(addr, 1, oldProtect, &oldProtect);
+    VirtualProtect(addr, sizeof(val), oldProtect, &oldProtect);
 }
 
 
 void patchFloat(void* addr, float val) {
     DWORD oldProtect;
 
-    VirtualProtect(addr, 1, PAGE_EXECUTE_READWRITE, &oldProtect);
+    VirtualProtect(addr, sizeof(val), PAGE_EXECUTE_READWRITE, &oldProtect);
     *(float*)addr = val;
-    VirtualProtect(addr, 1, oldProtect, &oldProtect);
+    VirtualProtect(addr, sizeof(val), oldProtect, &oldProtect);
 }
 
 void patchDouble(void* addr, double val) {
     DWORD oldProtect;
 
-    VirtualProtect(addr, 1, PAGE_EXECUTE_READWRITE, &oldProtect);
+    VirtualProtect(addr, sizeof(val), PAGE_EXECUTE_READWRITE, &oldProtect);
     *(double*)addr = val;
-    VirtualProtect(addr, 1, oldProtect, &oldProtect);
+    VirtualProtect(addr, sizeof(val), oldProtect, &oldProtect);
 
 }
 

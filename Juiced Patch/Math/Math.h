@@ -753,7 +753,7 @@ namespace Math
 {
 	extern void Init();
 	namespace Fixes {
-		extern SafetyHookMid matrix_operator_multiplication_midhook;
+		extern SafetyHookInline matrix_operator_multiplication_midhook;
 		extern signed char SSE_hack;
         extern signed char FixWater;
         extern bool SimulateWaterBug;

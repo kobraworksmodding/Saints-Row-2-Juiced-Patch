@@ -20,14 +20,20 @@ namespace AssertHandler {
 	static std::unordered_set<std::string> ignored_asserts;
 	static std::mutex assert_mutex;
 	static std::unordered_set<std::string> active_asserts;
+	static std::unordered_set<std::string> hidden_asserts;
 	static uint8_t CvarFixCrashes;
 	static bool DisableAssertsPopUp;
 	inline void AssertOnce(const char* id, const char* message, bool hide_by_default) {
 		const bool debugger_attached = IsDebuggerPresent();
+		const bool hidden = !debugger_attached && ((CvarFixCrashes >= 200) || (hide_by_default && (CvarFixCrashes != 201)));
 
 		{
 			std::lock_guard<std::mutex> lock(assert_mutex);
 			if (ignored_asserts.count(id) || active_asserts.count(id))
+				return;
+
+			// Nobody sees a hidden one, so log it once instead of on every single hit.
+			if (hidden && !hidden_asserts.insert(id).second)
 				return;
 
 			active_asserts.insert(id);
@@ -35,7 +41,7 @@ namespace AssertHandler {
 
 		Logger::TypedLog(CHN_DEBUG, "[Assert ID: {}] {}", id, message);
 
-		if (!debugger_attached && ((CvarFixCrashes >= 200) || (hide_by_default && (CvarFixCrashes != 201))))
+		if (hidden)
 		{
 			std::lock_guard<std::mutex> lock(assert_mutex);
 			active_asserts.erase(id);
