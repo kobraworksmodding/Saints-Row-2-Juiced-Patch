@@ -329,6 +329,7 @@
     <ClInclude Include="Render\d3d9_hook.h" />
     <ClInclude Include="Render\Render2D.h" />
     <ClInclude Include="Render\Shadows.h" />
+    <ClInclude Include="Render\ShadowJobQueue.h" />
     <ClInclude Include="Render\CommandStream.h" />
     <ClInclude Include="Render\Textures.h" />
     <ClInclude Include="Shaders.h" />
