@@ -57,8 +57,84 @@ namespace Math
 			safe_mul(lhs->fvec.z, rhs->fvec.z));
 	}
 
+	// Only reached when a NaN shows up. Goes through a temporary so result may alias an operand.
+	static __declspec(noinline) void matrix_multiply_nan(matrix* result, const matrix* lhs, const matrix* rhs) {
+		matrix fixed;
+		matrix_multiply_safe(&fixed, lhs, rhs);
+		*result = fixed;
+	}
+
+	// Same result as matrix_multiply_safe, bit for bit. A NaN in any operand or product always reaches
+	// the sum, so one check on the finished rows replaces the 80+ isnan checks of the scalar version.
+	void __cdecl matrix_multiply(matrix* result, const matrix* lhs, const matrix* rhs) {
+		static_assert(sizeof(matrix) == 36);
+		const float* l = &lhs->rvec.x;
+		const float* r = &rhs->rvec.x;
+		const __m128 r0 = _mm_loadu_ps(r);
+		const __m128 r1 = _mm_loadu_ps(r + 3);
+		// fvec is the last 12 bytes, load it from one float earlier to stay inside the matrix.
+		const __m128 r2 = _mm_castsi128_ps(_mm_srli_si128(_mm_castps_si128(_mm_loadu_ps(r + 5)), 4));
+
+		auto row = [&](const float* v) {
+			return _mm_add_ps(_mm_add_ps(
+				_mm_mul_ps(_mm_set1_ps(v[0]), r0),
+				_mm_mul_ps(_mm_set1_ps(v[1]), r1)),
+				_mm_mul_ps(_mm_set1_ps(v[2]), r2));
+			};
+		const __m128 o0 = row(l), o1 = row(l + 3), o2 = row(l + 6);
+
+		const __m128 nan = _mm_or_ps(_mm_cmpunord_ps(o0, o1), _mm_cmpunord_ps(o2, o2));
+		if (_mm_movemask_ps(nan) & 7) {
+			matrix_multiply_nan(result, lhs, rhs);
+			return;
+		}
+		float* o = &result->rvec.x;
+		_mm_storeu_ps(o, o0);
+		_mm_storeu_ps(o + 3, o1);
+		_mm_storel_pi(reinterpret_cast<__m64*>(o + 6), o2);
+		_mm_store_ss(o + 8, _mm_movehl_ps(o2, o2));
+	}
+
 	namespace Fixes {
-		SafetyHookMid matrix_operator_multiplication_midhook{};
+		SafetyHookInline matrix_operator_multiplication_midhook{};
+
+		// eax = result, edx = lhs, ecx = rhs. Runs for every matrix product in the game, so it keeps the
+		// registers itself instead of paying for a full mid hook context (popfd + mispredicted ret).
+		static void __declspec(naked) matrix_multiply_stub() {
+			static const DWORD resume = 0x00BE313F;
+			__asm {
+				push eax
+				push ecx
+				push edx
+				sub esp, 128
+				movups [esp], xmm0
+				movups [esp + 16], xmm1
+				movups [esp + 32], xmm2
+				movups [esp + 48], xmm3
+				movups [esp + 64], xmm4
+				movups [esp + 80], xmm5
+				movups [esp + 96], xmm6
+				movups [esp + 112], xmm7
+				push ecx
+				push edx
+				push eax
+				call matrix_multiply
+				add esp, 12
+				movups xmm0, [esp]
+				movups xmm1, [esp + 16]
+				movups xmm2, [esp + 32]
+				movups xmm3, [esp + 48]
+				movups xmm4, [esp + 64]
+				movups xmm5, [esp + 80]
+				movups xmm6, [esp + 96]
+				movups xmm7, [esp + 112]
+				add esp, 128
+				pop edx
+				pop ecx
+				pop eax
+				jmp resume
+			}
+		}
 		SafetyHookInline sub_9EE620{};
 		signed char SSE_hack = 1;
 		DWORD* _stdcall sub_9EE620_sse4(DWORD* a1, float a2, float a3, float a4, float a5)
@@ -105,10 +181,6 @@ namespace Math
 			__m128 v7;
 			__m128i v8;
 			DWORD* result;
-			union {
-				__m128i vec;
-				unsigned int arr[4];
-			} v10;
 
 			v5 = _mm_set_ps(a5, a4, a3, a2);
 
@@ -121,14 +193,13 @@ namespace Math
 
 			v8 = _mm_cvtps_epi32(v5);
 
-			v10.vec = v8;
+			// Saturate like the SSE4 version does, masking with 0xFF wrapped 1.01 around to 0.
+			v8 = _mm_packs_epi32(v8, v8);
+			v8 = _mm_packus_epi16(v8, v8);
 
 			result = a1;
 
-			*a1 = (v10.arr[0] & 0xFF) |
-				((v10.arr[1] & 0xFF) << 8) |
-				((v10.arr[2] & 0xFF) << 16) |
-				((v10.arr[3] & 0xFF) << 24);
+			*a1 = static_cast<DWORD>(_mm_cvtsi128_si32(v8));
 
 			return result;
 		}
@@ -149,27 +220,40 @@ namespace Math
 			}
 		}
 
-		int sub_BDB4F0_SSE4(unsigned char* a1, float* a2, float* a3) {
-			__m128i bytes = _mm_loadu_si32(a1);
-			__m128i int_vec = _mm_cvtepu8_epi32(bytes);
-			__m128 float_vec = _mm_cvtepi32_ps(int_vec);
+		SafetyHookInline sub_BDB4F0_hook{};
+		static void* sub_BDB4F0_original;
+		alignas(16) static const float unpack_scale[4] = { 2.0f / 255.0f, 2.0f / 255.0f, 2.0f / 255.0f, 2.0f / 255.0f };
+		alignas(16) static const float unpack_one[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-			const __m128 scale = _mm_set1_ps(2.0f / 255.0f);
-			__m128 result_vec = _mm_mul_ps(float_vec, scale);
-			result_vec = _mm_sub_ps(result_vec, _mm_set1_ps(1.0f));
-
-			_mm_store_ss(a2, result_vec);
-
-			__m128 shuffled = _mm_shuffle_ps(result_vec, result_vec, _MM_SHUFFLE(1, 1, 1, 1));
-			_mm_store_ss(a2 + 1, shuffled);
-
-			shuffled = _mm_shuffle_ps(result_vec, result_vec, _MM_SHUFFLE(2, 2, 2, 2));
-			_mm_store_ss(a2 + 2, shuffled);
-
-			shuffled = _mm_shuffle_ps(result_vec, result_vec, _MM_SHUFFLE(3, 3, 3, 3));
-			_mm_store_ss(a3, shuffled);
-
-			return a1[3];
+		// Unpacks 4 bytes to [-1, 1]. eax = bytes, ecx = xyz out, [esp + 8] = pointer to w. Needs SSE4.1.
+		// edx is free, the original uses it as scratch. (w used to be written over the pointer itself.)
+		// The whole job is a dozen instructions, a mid hook around it cost several times that.
+		static void __declspec(naked) sub_BDB4F0_stub() {
+			static const DWORD resume = 0x00BDB54E;
+			__asm {
+				cmp SSE_hack, 0
+				je original
+				sub esp, 32
+				movups [esp], xmm0
+				movups [esp + 16], xmm1
+				movd xmm0, dword ptr [eax]
+				pmovzxbd xmm0, xmm0
+				cvtdq2ps xmm0, xmm0
+				mulps xmm0, xmmword ptr unpack_scale
+				subps xmm0, xmmword ptr unpack_one
+				movlps qword ptr [ecx], xmm0
+				movhlps xmm1, xmm0
+				movss dword ptr [ecx + 8], xmm1
+				shufps xmm1, xmm1, 0x55
+				mov edx, dword ptr [esp + 40]
+				movss dword ptr [edx], xmm1
+				movups xmm0, [esp]
+				movups xmm1, [esp + 16]
+				add esp, 32
+				jmp resume
+			original:
+				jmp sub_BDB4F0_original
+			}
 		}
 		signed char FixWater = 1;
 		bool SimulateWaterBug = false;
@@ -211,15 +295,7 @@ namespace Math
 	bool allowMathFix = (sse2 || sse4_1) && GameConfig::GetValue("Debug", "FastMath", 1, "Replaces old in-game math functions with more optimized SSE2+ functions, provides a major FPS boost in certain areas of the game\nAlso helps achieve better performance parity between AMD and Intel CPUs, as AMD CPUs previously had worse performance with the original functions compared to Intel CPUs. (Clippy95 & Tervel)");
 	bool allowMathFixdbg = (sse2 || sse4_1) && (GameConfig::GetValue("Debug", "FastMath", 1, "Replaces old in-game math functions with more optimized SSE2+ functions, provides a major FPS boost in certain areas of the game\nAlso helps achieve better performance parity between AMD and Intel CPUs, as AMD CPUs previously had worse performance with the original functions compared to Intel CPUs. (Clippy95 & Tervel)") == 255);
 			// Idea to fix issue #14 IK/Foot issue getting messed up, the actual call cause is at 0x0x00CE9600, but rn im doing this globally as it makes the most sense - Clippy95
-			matrix_operator_multiplication_midhook = safetyhook::create_mid(0x00BE2F57, [](SafetyHookContext& ctx) {
-				matrix* result = (matrix*)ctx.eax;
-				matrix* thisa = (matrix*)ctx.edx;
-				const matrix* m = (matrix*)ctx.ecx;
-				result->multiply(thisa, m);
-				//matrix_multiply_safe(result, thisa, m);
-
-				ctx.eip = 0x00BE313F;
-				});
+			matrix_operator_multiplication_midhook = safetyhook::create_inline(0x00BE2F57, &matrix_multiply_stub);
 			if (!allowMathFix)
 				return;
 			SSE_hack = 1;
@@ -244,17 +320,14 @@ namespace Math
 					SSE_hack = 2;
 				else if (sse2)
 					SSE_hack = 1;
-				Logger::TypedLog("MATH", "Patching several math functions for better performance: SSE{}\n", 4);
+				Logger::TypedLog("MATH", "Patching several math functions for better performance: SSE{}\n", sse4_1 ? 4 : 2);
 			if (sse4_1) {
-				auto static sub_BDB4F0_hook = safetyhook::create_mid(0x00BDB4F1, [](SafetyHookContext& ctx) {
-					if (SSE_hack == 0)
-						return;
-					unsigned char* a1 = (unsigned char*)ctx.eax;
-					float* a2 = (float*)ctx.ecx;
-					float* a3 = (float*)(ctx.esp + 8);
-					sub_BDB4F0_SSE4(a1, a2, a3);
-					ctx.eip = 0x00BDB54E;
-					});
+				// Enabled only once the trampoline address is known, the stub needs it.
+				sub_BDB4F0_hook = safetyhook::create_inline(0x00BDB4F1, &sub_BDB4F0_stub, safetyhook::InlineHook::StartDisabled);
+				if (sub_BDB4F0_hook) {
+					sub_BDB4F0_original = sub_BDB4F0_hook.original<void*>();
+					(void)sub_BDB4F0_hook.enable();
+				}
 			}
 
 			static vector2 smoothed_cam_dir = vector2::zero();
@@ -326,5 +399,5 @@ namespace Math
 
 void matrix::multiply(const matrix* lhs, const matrix* rhs)
 {
-	Math::matrix_multiply_safe(this,lhs,rhs);
+	Math::matrix_multiply(this,lhs,rhs);
 }

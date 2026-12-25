@@ -461,6 +461,8 @@ void install_animated_bitmap_hooks() {
 
 namespace {
 constexpr int render_readback_count = 29;
+// D3D9 lets the cpu run up to 3 frames ahead, with 2 copies the d3d thread ended up waiting on the gpu again
+constexpr int render_readback_slots = 4;
 
 struct native_render_readback {
     BYTE pending;
@@ -480,8 +482,8 @@ struct render_readback_storage {
     IDirect3DDevice9* device = nullptr;
     // copies are queued here and picked up a frame later so the d3d thread doesn't
     // stall on the gpu every frame (water asks for one of these every frame) (Clippy95)
-    IDirect3DSurface9* ring[2]{};
-    bool in_flight[2]{};
+    IDirect3DSurface9* ring[render_readback_slots]{};
+    bool in_flight[render_readback_slots]{};
     int next = 0;
 };
 
@@ -490,7 +492,7 @@ CRITICAL_SECTION Render_readback_lock;
 bool Async_render_readback = true;
 
 void release_render_readback_surfaces(render_readback_storage& storage) {
-    for (int slot = 0; slot < 2; ++slot) {
+    for (int slot = 0; slot < render_readback_slots; ++slot) {
         if (storage.ring[slot]) storage.ring[slot]->Release();
         storage.ring[slot] = nullptr;
         storage.in_flight[slot] = false;
@@ -547,8 +549,8 @@ bool copy_render_readback(render_readback_storage& storage, int slot, DWORD flag
 void collect_render_readbacks(IDirect3DDevice9* device) {
     for (auto& storage : Render_readbacks) {
         if (storage.device != device || !storage.pixels || !storage.height) continue;
-        for (int i = 0; i < 2; ++i) {
-            const int slot = (storage.next + i) % 2;
+        for (int i = 0; i < render_readback_slots; ++i) {
+            const int slot = (storage.next + i) % render_readback_slots;
             if (!storage.in_flight[slot]) continue;
             bool still_drawing;
             copy_render_readback(storage, slot, D3DLOCK_DONOTWAIT, still_drawing);
@@ -625,7 +627,7 @@ void* __cdecl read_render_target(int target, int* pitch, void* output) {
 
     const int slot = storage.next;
     bool still_drawing;
-    // both slots busy, wait on the oldest instead of dropping the new copy
+    // every slot busy, wait on the oldest instead of dropping the new copy
     if (storage.in_flight[slot]) copy_render_readback(storage, slot, 0, still_drawing);
     if (!storage.ring[slot]) {
         device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format,
@@ -637,7 +639,7 @@ void* __cdecl read_render_target(int target, int* pitch, void* output) {
         return storage.pixels;
     }
     storage.in_flight[slot] = true;
-    storage.next = (slot + 1) % 2;
+    storage.next = (slot + 1) % render_readback_slots;
     if (!async && !copy_render_readback(storage, slot, 0, still_drawing)) native.pending = 1;
     return storage.pixels;
 }

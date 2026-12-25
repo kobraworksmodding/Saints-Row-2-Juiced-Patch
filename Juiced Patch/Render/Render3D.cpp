@@ -296,6 +296,8 @@ namespace Render3D
 	{
 		Logger::TypedLog(CHN_DLL, "Uncapping FPS...\n");
 		CUncapFPS.Apply();
+		// below 10 fps the game sleeps another 30 ms on purpose, every hitch over 100 ms got longer
+		patchByte((void*)(0x00D20E5A + 1), 0);
 	}
 
 	void AltTabFPS()
@@ -651,65 +653,17 @@ namespace Render3D
 
 	}
 
-	class MemoryAccessCache {
-	private:
-		std::unordered_map<uintptr_t, bool> cache;
-		std::mutex cacheMutex;
-
-		static const size_t PAGE_SIZE = 4096;
-		static const size_t CACHE_MAX_SIZE = 1024;
-
-	public:
-		static uintptr_t GetPageBase(void* address) {
-			return reinterpret_cast<uintptr_t>(address) & ~(PAGE_SIZE - 1);
+	// Reads the byte under SEH. Costs nothing when it works, and unlike a cached VirtualQuery
+	// it can't keep calling a page readable after the game freed it.
+	__declspec(noinline) bool IsMemoryReadable(void* address) {
+		if (!address) return false;
+		__try {
+			(void)*static_cast<const volatile unsigned char*>(address);
+			return true;
 		}
-
-		bool IsMemoryReadable(void* address) {
-			if (!address) return false;
-
-			uintptr_t pageBase = GetPageBase(address);
-
-			{
-				std::lock_guard<std::mutex> lock(cacheMutex);
-				auto it = cache.find(pageBase);
-				if (it != cache.end()) {
-					return it->second;
-				}
-			}
-
-			MEMORY_BASIC_INFORMATION mbi;
-			bool isReadable = false;
-
-			if (VirtualQuery(address, &mbi, sizeof(mbi))) {
-				isReadable = (mbi.State == MEM_COMMIT) &&
-					((mbi.Protect & PAGE_READONLY) ||
-						(mbi.Protect & PAGE_READWRITE) ||
-						(mbi.Protect & PAGE_EXECUTE_READ) ||
-						(mbi.Protect & PAGE_EXECUTE_READWRITE));
-			}
-
-			{
-				std::lock_guard<std::mutex> lock(cacheMutex);
-
-
-				if (cache.size() >= CACHE_MAX_SIZE) {
-					cache.clear();
-				}
-
-				cache[pageBase] = isReadable;
-			}
-
-			return isReadable;
+		__except (EXCEPTION_EXECUTE_HANDLER) {
+			return false;
 		}
-
-
-		static MemoryAccessCache& GetInstance() {
-			static MemoryAccessCache instance;
-			return instance;
-		}
-	};
-	bool IsMemoryReadable(void* address) {
-		return MemoryAccessCache::GetInstance().IsMemoryReadable(address);
 	}
 	bool crash;
 
@@ -778,7 +732,8 @@ namespace Render3D
 		fastcall_call<void>(0x00D21900_g, State, Val);
 	}
 
-	void ChangeShaderOptions() {
+	// Pixel shader constants are device state, one push per frame (or on change) is enough.
+	void ChangeShaderOptions(const float (&AlphaMask)[4]) {
 		float arr4[4];
 		arr4[0] = (ShaderOptions.X360Gamma) != 0 ? 0.0f : 1.0f;
 		arr4[1] = (ShaderOptions.ShadowFilter) != 0 ? 0.0f : 1.0f;
@@ -786,8 +741,19 @@ namespace Render3D
 		arr4[3] = 0.f;
 		float Res[4] = { (float)*General::GameResX, (float)*General::GameResY, 0.f, 0.f};
 		// distortion_juicedsettings for Gamma.
+		static int last_frame = -1;
+		static float last[3][4];
+		const int frame = Game::Timer::GetFrameCount();
+		if (frame == last_frame && !memcmp(last[0], arr4, sizeof(arr4)) && !memcmp(last[1], Res, sizeof(Res))
+			&& !memcmp(last[2], AlphaMask, sizeof(AlphaMask)))
+			return;
+		last_frame = frame;
+		memcpy(last[0], arr4, sizeof(arr4));
+		memcpy(last[1], Res, sizeof(Res));
+		memcpy(last[2], AlphaMask, sizeof(AlphaMask));
 		SetPSConstF(187, &arr4[0], 1);
 		SetPSConstF(188, &Res[0], 1);
+		SetPSConstF(189, &AlphaMask[0], 1);
 	}
 	void SETLOD(SafetyHookContext& ctx) {
 		if (OVERRIDE_SHADER_LOD == 1) {
@@ -1268,17 +1234,12 @@ namespace Render3D
 		Logger::TypedLog(CHN_DEBUG, "ConcurrentRendering enabled.\n");
 	}
 
-	static uint32_t alpha_lastframe = 0;
 	bool AlphaMaskAvailable() { // 2 in 1, fix for the NVIDIA oversight (no unnecessary additional check), as well as updating the shader constant for our modified shaders
 		bool AlphaMaskVal = *(bool*)DynAddress(0x0252A2EC);
 
 		bool Result = MSAA > 0 && AlphaMaskVal;
 		float AlphaMask[4] = { Result ? 1.0f : 0.0f, DitherFilter ? 1.0f : 0.0f, 0.0f, 0.0f };
-		if (alpha_lastframe != Game::Timer::GetFrameCount()) {
-			ChangeShaderOptions();
-			SetPSConstF(189, &AlphaMask[0], 1);
-		}
-		static auto alpha_lastframe = Game::Timer::GetFrameCount();
+		ChangeShaderOptions(AlphaMask);
 		return Result;
 	}
 

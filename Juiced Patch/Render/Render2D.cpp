@@ -16,6 +16,7 @@
 #include "..\General\General.h"
 #include "Render3D.h"
 #include "..\Ext\Hooking.Patterns.h"
+#include <array>
 #include <random>
 #include <fstream>
 #include <sstream>
@@ -507,8 +508,13 @@ int processtextwidth(int width) {
 	// pc_change_d3d_screen, resizes the window with its own style on every resolution / mode change
 	static char __cdecl ChangeScreenHook(int w, int h, char fullscreen, char vsync)
 	{
+		const int oldW = *(int*)0x022F63F8_g, oldH = *(int*)0x022F63FC_g;
+		const bool oldWindowed = GameIsWindowed();
 		const char result = g_change_screen_hook.unsafe_ccall<char>(w, h, fullscreen, vsync);
 		ApplyWindowMode(GameIsWindowed(), *(int*)0x022F63F8_g, *(int*)0x022F63FC_g, false);
+		if (*(int*)0x022F63F8_g != oldW || *(int*)0x022F63FC_g != oldH || GameIsWindowed() != oldWindowed)
+			Logger::TypedLog("D3D9", "Screen changed to {}x{}, {}\n", *(int*)0x022F63F8_g, *(int*)0x022F63FC_g,
+				!GameIsWindowed() ? "exclusive fullscreen" : g_borderless ? "borderless" : "windowed");
 		return result;
 	}
 
@@ -937,18 +943,19 @@ float X360GammaApprox(float x) {
 }
 
 
+// Runs on every HUD draw and the input is a byte, so the pow/exp2 curve is worked out once per value.
+static std::array<unsigned __int8, 256> BuildX360GammaTable() {
+	std::array<unsigned __int8, 256> table{};
+	for (int i = 0; i < 256; ++i)
+		table[i] = static_cast<unsigned __int8>(saturate(X360GammaApprox(i / 255.0f)) * 255.0f);
+	return table;
+}
+static const std::array<unsigned __int8, 256> X360GammaTable = BuildX360GammaTable();
+
 void ApplyX360Gamma(color& col) {
-	float r = col.r / 255.0f;
-	float g = col.g / 255.0f;
-	float b = col.b / 255.0f;
-
-	r = X360GammaApprox(r);
-	g = X360GammaApprox(g);
-	b = X360GammaApprox(b);
-
-	col.r = static_cast<unsigned __int8>(saturate(r) * 255.0f);
-	col.g = static_cast<unsigned __int8>(saturate(g) * 255.0f);
-	col.b = static_cast<unsigned __int8>(saturate(b) * 255.0f);
+	col.r = X360GammaTable[col.r];
+	col.g = X360GammaTable[col.g];
+	col.b = X360GammaTable[col.b];
 }
 
 void fix_screen_fade_notint() {
