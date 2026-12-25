@@ -33,6 +33,7 @@ import component;
 #include "Math/Math.h"
 
 #include "Render/Render3D.h"
+#include "General/CpuTopology.h"
 
 #include "LUA/GLua.h"
 #include "Game/Game.h"
@@ -1756,6 +1757,7 @@ int WINAPI Hook_WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCm
 	Behavior::Init();
 	Memory::Init();
 	Render3D::Init();
+	CpuTopology::Init();
 	Render2D::Init();
 	GLua::Init();
 	MouseUI::Init();

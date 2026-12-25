@@ -260,6 +260,7 @@
     <ClCompile Include="LAAPatcher.cpp" />
     <ClCompile Include="loose files.cpp" />
     <ClCompile Include="LuaHandler.cpp" />
+    <ClCompile Include="General\CpuTopology.cpp" />
     <ClCompile Include="Math\Math.cpp" />
     <ClCompile Include="Mem\Memory.cpp" />
     <ClCompile Include="metrics dump.cpp" />
@@ -343,6 +344,7 @@
     <ClInclude Include="loose files.h" />
     <ClInclude Include="ExecutableProfile.h" />
     <ClInclude Include="LuaHandler.h" />
+    <ClInclude Include="General\CpuTopology.h" />
     <ClInclude Include="Math\Math.h" />
     <ClInclude Include="Mem\Memory.h" />
     <ClInclude Include="metrics dump.h" />
