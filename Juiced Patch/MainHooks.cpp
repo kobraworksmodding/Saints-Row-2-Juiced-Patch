@@ -37,6 +37,7 @@ import component;
 #include "LUA/GLua.h"
 #include "Game/Game.h"
 #include "GameConfig.h"
+#include "Render/d3d9_hook.h"
 #include "iat_functions.h"
 #include <chrono>
 
@@ -251,6 +252,7 @@ BOOL __stdcall Hook_GetVersionExA(LPOSVERSIONINFOA lpVersionInformation)
 
 	// ~~~ SPECS ~~~
 	Logger::TypedLog(CHN_DLL, "--- Specs: ---\nCPU: {}\n", cpu);
+	D3D9Hook::configure_dxvk(); // DXVK reads its settings on the first Direct3DCreate9
 	IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
 	if (!d3d) {
 		Logger::TypedLog(CHN_DLL, "GPU: Direct3DCreate9 failed (DirectX 9 runtime missing?)\n\n");
